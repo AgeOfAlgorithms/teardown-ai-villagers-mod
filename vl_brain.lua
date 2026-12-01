@@ -36,11 +36,17 @@ end
 
 -- (the user, 2026-11-15: no fallbacks without the AI - villagers "freeze in place" and "should say on their head that
 --  koetama is not detected" "or budget ran out") nil when the host's AI answers; else "budget" or "absent"
+-- (the user, 2026-12-01: say so when Proximity Comms is not activated - "Koetama not connected" was true but not as
+--  helpful) "nocomms": Proximity Comms isn't running (its proxchat.alive, GetTime() every tick, is not fresh: keys can
+--  outlive a level), "oldcomms": it is older than API 17
 function VlBrain.aiProblem()
 	if VL_TEST and VL_TEST.lifeWithoutAI then return nil end   -- (TEST builds: test windows have no Koetama)
+	local age = GetTime() - GetFloat("proxchat.alive")
+	if VB.api() <= 0 or age < 0 or age > 2 then return "nocomms" end
+	if VB.api() < 17 then return "oldcomms" end
 	if VB.budgetUntil and GetTime() < VB.budgetUntil then return "budget" end
 	local s = GetString("proxchat.agents")
-	if VB.api() >= 17 and (s == "ready" or s == "busy") then return nil end
+	if s == "ready" or s == "busy" then return nil end
 	return "absent"
 end
 
@@ -1701,6 +1707,43 @@ function VlBrain.hurt(V, dmg, by, from, point)
 			end
 		end
 	end
+end
+
+-- ---------------------------------------------------------------- back from the dead (the user, 2026-12-01: "dead npcs
+-- should be spawnable by the host (of course, the dead body should be removed when new life spawned). the new npc
+-- should be injected with a memory that they thought they had died but was miraculously saved by a doctor before
+-- returning to the map") The same villager, whole again, at home: the body was their own character lying limp on each
+-- machine, so it gets up and goes (vl_view snaps a long jump). Their memories stay; they and the others are told.
+function VlBrain.revive(V, at)
+	if V.alive then return false end
+	V.alive, V.hp, V.downed, V.asleep, V.lie, V.carried = true, 100, false, false, nil, nil
+	V.diedT, V.goneT, V.ragUntil, V.knock, V.blindUntil = nil, nil, nil, nil, nil
+	V.override, V.planKey, V.tending, V.tendAt, V.tendedBy, V.healedBy, V.engaged, V.attended = nil, nil, nil, nil, nil, nil, nil, false
+	if V.conv then pcall(VlBrain.leaveConv, V) end
+	V.conv = nil
+	V.posture, V.mode = "stand", "go"
+	VlNav.stop(V.w)
+	VlNav.warp(V.w, at or V.w.pos)
+	V.thinkDue = true
+	V.personaDirty = true
+	local home = VlPlaces.home and VlPlaces.home(V.p)
+	local where = home and home.name or "the village"
+	pcall(VlBrain.keys, V, true)
+	VlBrain.happen(V, "You thought you had died - you remember the pain, falling, and then nothing. By some miracle a doctor " ..
+		"saved you, and you have just come back to " .. where .. ", patched up and on your feet. Everyone believed you were dead.", true,
+		{text = "I thought I had died, but a doctor saved me by some miracle, and I came back home", importance = 5, kind = "event"})
+	for _, O in ipairs(VB.all) do
+		if O ~= V and O.alive then
+			if VlMemory and VlMemory.add then
+				pcall(VlMemory.add, O.id, {text = V.name .. " is alive after all: a doctor saved them, and they came back", who = {V.name},
+					importance = 4, kind = "event"})
+			end
+			if not O.asleep and VecLength(VecSub(O.w.pos, V.w.pos)) < 25 then
+				VlBrain.happen(O, V.name .. ", who you believed dead, has just come back alive: a doctor saved them.", false)
+			end
+		end
+	end
+	return true
 end
 
 -- ---------------------------------------------------------------- witnesses (the user, 2026-11-15: "they should be able

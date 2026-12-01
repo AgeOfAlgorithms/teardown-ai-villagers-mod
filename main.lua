@@ -570,9 +570,31 @@ function server.destroy()
 	end
 end
 
+-- the host brings the dead back (the user, 2026-12-01; vl_brain.lua VlBrain.revive): at home, whole, told a doctor saved them
+function server.vlRevive(p)
+	if not IsPlayerValid(p) or not IsPlayerHost(p) or not VL.started then return end
+	for _, V in ipairs(VL.all) do
+		if not V.alive then
+			local home = VlPlaces.home(V.p)
+			local at = home and (home.inside or home.pos)
+			at = at and VecAdd(at, Vec((V.k % 3 - 1) * 0.6, 0.05, (math.floor(V.k / 3) % 3 - 1) * 0.6)) or startPos(V)
+			pcall(VlBrain.revive, V, at)
+		end
+	end
+end
+
 -- ---------------------------------------------------------------- client
+-- (one pause menu button per script: the host's only, while someone is dead)
+local function reviveButton()
+	local s = shared.vl
+	if not s or not s.d or not IsPlayerHost(GetLocalPlayer()) then return end
+	local n = 0
+	for _, e in ipairs(s.d) do if e.post == "dead" then n = n + 1 end end
+	if n > 0 and PauseMenuButton("AI Villagers: bring back the dead (" .. n .. ")") then ServerCall("server.vlRevive", GetLocalPlayer()) end
+end
+
 function client.init() VlView.init() end
-function client.tick(dt) VlView.tick(dt); if VL_TEST and VL_TEST.clientTick then VL_TEST.clientTick(dt) end end
+function client.tick(dt) VlView.tick(dt); reviveButton(); if VL_TEST and VL_TEST.clientTick then VL_TEST.clientTick(dt) end end
 function client.postUpdate(dt) VlView.postUpdate(dt) end
 function client.render(dt) VlView.render(dt) end
 function client.draw() VlView.draw(); if VL_TEST and VL_TEST.clientDraw then VL_TEST.clientDraw() end end

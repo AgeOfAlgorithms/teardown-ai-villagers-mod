@@ -3,7 +3,7 @@
 The villagers read and write ordinary **registry keys on the host**. Any mod can use them: a creature mod, a map, a
 game mode or a quest mod. You don't need to include or require anything. If the Villagers mod isn't running, nothing
 reads your keys, so writing them is always safe. To check whether it's running, read `villagers.present` (true once
-the villagers exist) and `villagers.version` (currently 2).
+the villagers exist) and `villagers.version` (currently 3).
 
 Every key below is a host key: write and read them in `server.*` callbacks.
 
@@ -270,6 +270,19 @@ The villagers bleed, collapse below 20 health, die at 0, and witnesses see who d
 static shapes on collision layer 64 with the tags `invisible unbreakable vlhit nohole`. Creatures that hunt by
 raycast can include layer 64 in their mask and look up the hit shape in `villagers.v.<id>.shape`.
 
+### Healing villagers: `villagers.heal.<n % 16>.*`, then `villagers.heal.last = n` (since version 3)
+
+| key | meaning |
+|---|---|
+| `.target` | a villager id or name |
+| `.amount` | health to give (they have at most 100) |
+| `.by` | who bandages them, a name (`"Anna"`) |
+
+Write an entry every half second or so while your character kneels by the villager: about 1-2.5 health each (the
+villagers' own bandaging heals 2.5 a second). A collapsed villager gets up again once over 35. The villager is told
+"Anna kneels by you and bandages your wounds" once per bandaging (a new healer, or 10 s without an entry), remembers
+it, and knows they are being bandaged while the entries come.
+
 ### Dragging and slowing villagers, as you do players
 
 | key | meaning |
@@ -324,8 +337,9 @@ villagers work out who sees it (walls, smoke, facing it or not).
 | key | meaning |
 |---|---|
 | `villagers.present` | true |
-| `villagers.version` | 2 (since 2: cause, flash, cover and `.blind`) |
-| `villagers.list` | `"hesper,marl,..."`: every villager id |
+| `villagers.version` | 3 (since 2: cause, flash, cover and `.blind`; since 3: guests and `villagers.beat`) |
+| `villagers.list` | `"hesper,marl,..."`: every villager id, then every guest id (see below) |
+| `villagers.beat` | `GetTime()` at the last publish: fresh (within 2 s) while AI Villagers runs |
 | `villagers.v.<id>.name` | their name ("Margaret") |
 | `villagers.v.<id>.x / .y / .z` | where their feet are (or the body, when lying down) |
 | `villagers.v.<id>.hp` | 0-100 |
@@ -340,6 +354,24 @@ villagers work out who sees it (walls, smoke, facing it or not).
 A predator can use this to pick prey: the sleeping, those walking alone at night, the wounded, the noisy. Hunt them
 the way you hunt players: the same senses, the same attacks (damage through `villagers.hurt.*`, grabs through
 `villagers.carry.*`, webs through `villagers.slow.*`). Read `villagers.strike.*` so that villagers can fight back.
+
+### Guests: your own NPCs on the list
+
+Another mod with its own people (soldiers, bandits, other townsfolk) can put them on `villagers.list`, so the
+creature mods that hunt villagers hunt them too:
+
+1. At every publish (twice a second is fine), write `villagers.guest.<your mod> = "id1,id2,..."` (host). Rewrite it
+   each time: AI Villagers clears all guest keys once when it starts, so a removed mod's people drop off.
+2. Publish each of your people as `villagers.v.<id>.*` with the fields in the table above.
+3. Read the rings yourself: `villagers.hurt.*` entries whose `.target` (or `.shape`) is one of yours,
+   `villagers.carry.<id>`, `villagers.slow.<id>`, and the cause / flash / cover / news keys if you want them. AI
+   Villagers ignores hurt entries for ids that aren't its own.
+4. To tell whether AI Villagers runs, check `villagers.beat`: it is running when `0 <= GetTime() - beat < 2` (keys can
+   outlive a level reload, and `GetTime()` starts again at 0 on a new level). Without it, write `villagers.present`
+   and `villagers.list` (your ids only) yourself; with it, only your guest key and your `villagers.v.<id>.*`.
+
+Guests are not villagers: the villagers see them the way your mod shows them (a Proximity Comms agent with a body,
+or a `villagers.thing` of your kind).
 
 ## Talking villagers and Proximity Comms
 

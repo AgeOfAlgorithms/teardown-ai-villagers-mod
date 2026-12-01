@@ -88,6 +88,7 @@ function VlView.tick(dt)
 			end
 		end
 		if c then
+			if c.post == "dead" and e.post ~= "dead" and VecLength(VecSub(target, c.pos)) > 4 then c.pos = VecCopy(target) end   -- (back from the dead, at home: no glide across the map)
 			c.target = target
 			c.tfx, c.tfz = e.fx, e.fz
 			c.post, c.spd, c.talk, c.e = e.post, e.spd or 0, e.talk, e
@@ -340,7 +341,9 @@ function VlView.draw()
 						UiPush()
 						UiTranslate(0, -24)
 						UiFont("bold.ttf", 18)
-						local msg = fz == "budget" and "Koetama's AI budget ran out" or "Koetama not detected"
+						local msg = fz == "nocomms" and "Proximity Comms mod is not enabled"
+							or (fz == "oldcomms" and "Proximity Comms mod needs an update")
+							or (fz == "budget" and "Koetama's AI budget ran out" or "Koetama not detected")
 						UiColor(0, 0, 0, 0.6 * a); UiTranslate(1, 1); UiText(msg); UiTranslate(-1, -1)
 						UiColor(1, 0.55, 0.3, a); UiText(msg)
 						UiPop()

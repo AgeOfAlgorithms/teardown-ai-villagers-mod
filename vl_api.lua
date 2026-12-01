@@ -8,17 +8,20 @@
 --        villagers.news.<n % 16>.*, villagers.news.last   something happened (seen / heard / smelled / told)
 --        villagers.tell.<villager id | all>   a private word to a villager (quests, game modes)
 --        villagers.hurt.<n % 16>.*, villagers.hurt.last   damage to a villager from another mod
+--        villagers.heal.<n % 16>.*, villagers.heal.last   another mod's character bandages a villager
 --        villagers.carry.<id>.x/.y/.z/.by   a creature holds / drags a villager (cleared: let go)
 --        villagers.slow.<id>.factor/.until   webs and the like slow a villager's walking
 --        villagers.cause.<n % 16>.*   whose blast / shot (and whether the mod hurt the villagers itself)
 --        villagers.flash.<n % 16>.*   a flash-bang (blinds who sees it)   villagers.cover.<n % 16>.*   smoke
+--        villagers.guest.<mod>   another NPC mod's people ("id1,id2"): put on villagers.list so monsters hunt them too
 --   out: villagers.present, villagers.version, villagers.list, villagers.v.<id>.*   who and where the villagers are
+--        villagers.beat   GetTime() at each publish: a guest mod sees whether this mod runs
 --        villagers.strike.<n % 16>.*, villagers.strike.last   a villager hit one of your creatures
 --        villagers.feel.<villager id>.<k>, villagers.fear.<villager id>.<k>   each villager's own feeling and fear
 
 VlApi = VlApi or {things = {}, kinds = {}}
 local VA = VlApi
-VA.VERSION = 2                     -- (2: cause, flash, cover; villagers.v.<id>.blind)
+VA.VERSION = 3                     -- (2: cause, flash, cover; villagers.v.<id>.blind  3: guests, villagers.beat, heal)
 
 -- a feeling word -> how it reads to the villager (sense lists, events); anything else is shown as "you feel <word>"
 VA.FEELS = {
@@ -286,6 +289,41 @@ local function hurtTick()
 	end
 end
 
+-- bandaged by another mod's character (a medic): health as the entries come (capped at 100), up again over downAbove
+-- (vl_life.lua); "X kneels by you and bandages your wounds" once per bandaging (a new healer, or 10 s without one)
+local function healTick()
+	local now = GetTime()
+	local last = GetInt("villagers.heal.last")
+	VA.healSeen = VA.healSeen or last
+	if VA.healSeen > last then VA.healSeen = last end
+	while VA.healSeen < last do
+		VA.healSeen = VA.healSeen + 1
+		local b = "villagers.heal." .. (VA.healSeen % 16) .. "."
+		local id = str(b .. "target")
+		local V = nil
+		for _, O in ipairs(VL.all or {}) do if O.id == id or O.name == id then V = O end end
+		local amount = num(b .. "amount", 0)
+		if V and V.alive and amount > 0 then
+			local by = str(b .. "by")
+			if by == "" then by = "Someone" end
+			V.hp = math.min(100, V.hp + math.min(amount, 100))
+			local h = V.healedBy
+			if not h or h.by ~= by or now - h.t > 10 then
+				VlBrain.happen(V, by .. " kneels by you and bandages your wounds.", true,
+					{text = by .. " bandaged my wounds", who = {by}, importance = 4, kind = "event", feel = 2})
+			end
+			V.healedBy = {by = by, t = now}
+			V.tendedBy = by
+		end
+	end
+	for _, V in ipairs(VL.all or {}) do                  -- (no entry for 2 s: the bandaging is over)
+		if V.healedBy and now - V.healedBy.t > 2 then
+			if V.tendedBy == V.healedBy.by then V.tendedBy = nil end
+			V.healedBy = nil
+		end
+	end
+end
+
 -- held by a creature: placed at the point each tick, lying limp (or struggling), can't act; let go when the key goes
 local function carryTick()
 	local now = GetTime()
@@ -492,7 +530,19 @@ local function publish()
 			SetFloat("villagers.fear." .. V.id .. "." .. k, VA.fear(V, k))
 		end
 	end
+	-- guests: other NPC mods' people (they publish their own villagers.v.<id>.* and read the hurt / carry / slow keys
+	-- themselves); a guest mod rewrites its key at every publish, so stale keys from a removed mod are cleared once
+	if not VA.guestsCleared then VA.guestsCleared = true; ClearKey("villagers.guest") end
+	local seen = {}
+	for _, id in ipairs(ids) do seen[id] = true end
+	local okg, gs = pcall(ListKeys, "villagers.guest")
+	for _, g in ipairs(okg and gs or {}) do
+		for id in string.gmatch(GetString("villagers.guest." .. g), "[^,%s]+") do
+			if not seen[id] then seen[id] = true; ids[#ids + 1] = id end
+		end
+	end
 	SetString("villagers.list", table.concat(ids, ","))
+	SetFloat("villagers.beat", GetTime())
 end
 
 function VlApi.tick(dt)
@@ -505,6 +555,7 @@ function VlApi.tick(dt)
 	newsTick()
 	tellTick()
 	hurtTick()
+	healTick()
 	carryTick()
 	coverTick(now)
 	flashTick(now)
