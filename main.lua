@@ -570,31 +570,94 @@ function server.destroy()
 	end
 end
 
--- the host brings the dead back (the user, 2026-12-01; vl_brain.lua VlBrain.revive): at home, whole, told a doctor saved them
-function server.vlRevive(p)
+-- the host brings the dead back (the user, 2026-12-01; vl_brain.lua VlBrain.revive): at home, whole, told a doctor saved
+-- them. (the user, 2026-12-01: "if a soldier is alive, spawning a soldier should teleport him/her to the spawning spot.
+-- Same goes for villagers": a living one is sent home, VlBrain.recall.) id: that villager only ("each villager should be
+-- spawnable"); nil: everyone.
+function server.vlRevive(p, id)
 	if not IsPlayerValid(p) or not IsPlayerHost(p) or not VL.started then return end
 	for _, V in ipairs(VL.all) do
-		if not V.alive then
+		if id == nil or V.id == id then
 			local home = VlPlaces.home(V.p)
 			local at = home and (home.inside or home.pos)
 			at = at and VecAdd(at, Vec((V.k % 3 - 1) * 0.6, 0.05, (math.floor(V.k / 3) % 3 - 1) * 0.6)) or startPos(V)
-			pcall(VlBrain.revive, V, at)
+			if V.alive then pcall(VlBrain.recall, V, at) else pcall(VlBrain.revive, V, at) end
 		end
 	end
 end
 
 -- ---------------------------------------------------------------- client
--- (one pause menu button per script: the host's only, while someone is dead)
+-- the host's respawn panel: the pause menu's one button (one per script) opens a list of the villagers, each with its own
+-- button - "Bring back" for a dead one, "Send home" for a living one - and one for everybody. The host's machine only.
+local panelOpen = false
 local function reviveButton()
 	local s = shared.vl
-	if not s or not s.d or not IsPlayerHost(GetLocalPlayer()) then return end
+	if not s or not s.d or #s.d == 0 or not IsPlayerHost(GetLocalPlayer()) then panelOpen = false; return end
 	local n = 0
 	for _, e in ipairs(s.d) do if e.post == "dead" then n = n + 1 end end
-	if n > 0 and PauseMenuButton("AI Villagers: bring back the dead (" .. n .. ")") then ServerCall("server.vlRevive", GetLocalPlayer()) end
+	if PauseMenuButton(n > 0 and ("AI Villagers: respawn (" .. n .. " dead)") or "AI Villagers: respawn") then
+		panelOpen = true
+		pcall(SetPaused, false)
+	end
+	if VL_TEST and VL_TEST.panel ~= nil then panelOpen = VL_TEST.panel end      -- (TEST copies show it without a click)
+	if panelOpen and (InputPressed("pause") or InputPressed("menu_cancel")) then panelOpen = false end
+end
+
+local function revivePanel()
+	local s = shared.vl
+	if not panelOpen or not s or not s.d then return end
+	local me = GetLocalPlayer()
+	local rowH, w = 46, 620
+	local h = 150 + #s.d * rowH
+	UiMakeInteractive()
+	UiPush()
+	UiTranslate(UiCenter(), UiMiddle())
+	UiAlign("center middle")
+	UiColor(0.05, 0.06, 0.07, 0.92)
+	UiRect(w, h)
+	UiTranslate(0, -h / 2 + 34)
+	UiColor(1, 1, 1, 1)
+	UiFont("bold.ttf", 30)
+	UiText("AI Villagers: respawn")
+	UiTranslate(0, 44)
+	for _, e in ipairs(s.d) do
+		local dead = e.post == "dead"
+		UiPush()
+		UiTranslate(-w / 2 + 28, 0)
+		UiAlign("left middle")
+		UiFont("bold.ttf", 22)
+		UiColor(1, 1, 1, 1)
+		UiText(e.name or e.id)
+		UiTranslate(210, 0)
+		UiFont("regular.ttf", 20)
+		if dead then UiColor(1, 0.45, 0.4, 1); UiText("dead")
+		elseif e.down then UiColor(1, 0.75, 0.35, 1); UiText("down, " .. (e.hp or 0) .. "%")
+		elseif e.sleep then UiColor(0.7, 0.8, 1, 1); UiText("asleep, " .. (e.hp or 0) .. "%")
+		else UiColor(0.75, 0.95, 0.72, 1); UiText("alive, " .. (e.hp or 0) .. "%") end
+		UiTranslate(w - 28 * 2 - 210, 0)
+		UiAlign("right middle")
+		UiFont("bold.ttf", 20)
+		UiColor(1, 1, 1, 1)
+		UiButtonImageBox("ui/common/box-outline-6.png", 6, 6, 1, 1, 1, 0.8)
+		if UiTextButton(dead and "Bring back" or "Send home", 170, 36) then ServerCall("server.vlRevive", me, e.id) end
+		UiPop()
+		UiTranslate(0, rowH)
+	end
+	UiTranslate(0, 14)
+	UiFont("bold.ttf", 20)
+	UiColor(1, 1, 1, 1)
+	UiButtonImageBox("ui/common/box-outline-6.png", 6, 6, 1, 1, 1, 0.8)
+	UiPush()
+	UiTranslate(-100, 0)
+	if UiTextButton("Everyone", 170, 36) then ServerCall("server.vlRevive", me) end
+	UiTranslate(200, 0)
+	if UiTextButton("Close", 170, 36) then panelOpen = false end
+	UiPop()
+	UiPop()
 end
 
 function client.init() VlView.init() end
 function client.tick(dt) VlView.tick(dt); reviveButton(); if VL_TEST and VL_TEST.clientTick then VL_TEST.clientTick(dt) end end
 function client.postUpdate(dt) VlView.postUpdate(dt) end
 function client.render(dt) VlView.render(dt) end
-function client.draw() VlView.draw(); if VL_TEST and VL_TEST.clientDraw then VL_TEST.clientDraw() end end
+function client.draw() VlView.draw(); revivePanel(); if VL_TEST and VL_TEST.clientDraw then VL_TEST.clientDraw() end end

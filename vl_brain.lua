@@ -1746,6 +1746,29 @@ function VlBrain.revive(V, at)
 	return true
 end
 
+-- The host sends a living villager home (the user, 2026-12-01: "if a soldier is alive, spawning a soldier should teleport
+-- him/her to the spawning spot. Same goes for villagers"): same button as revive. They keep their health, memories and
+-- feelings; what they were doing, a conversation, a seat or bed is dropped. A downed one lies at home, still downed.
+-- One held by another mod's creature (V.carried) stays: that mod lets go, not us.
+function VlBrain.recall(V, at)
+	if not V.alive or V.carried or not at then return false end
+	V.override, V.planKey, V.tending, V.tendAt, V.engaged = nil, nil, nil, nil, nil
+	if V.conv then pcall(VlBrain.leaveConv, V) end
+	V.conv = nil
+	VlNav.stop(V.w)
+	pcall(VlPlaces.release, V.id)
+	VlNav.warp(V.w, at)
+	if V.downed then
+		V.lie = {pos = VecCopy(at), head = VecCopy(V.w.fwd), floor = VecCopy(at)}
+	else
+		V.asleep, V.lie, V.posture, V.mode = false, nil, "stand", "go"
+	end
+	V.thinkDue = true
+	local home = VlPlaces.home and VlPlaces.home(V.p)
+	VlBrain.happen(V, "You are back at " .. (home and home.name or "your home") .. ".", false)
+	return true
+end
+
 -- ---------------------------------------------------------------- witnesses (the user, 2026-11-15: "they should be able
 -- to see important events like someone getting hit or someone dying, etc. if they are able to sense it")
 -- An event at pos goes to every villager who can sense it: in sight (range, a clear line from its eyes) it hears

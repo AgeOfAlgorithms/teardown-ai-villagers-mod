@@ -88,7 +88,8 @@ function VlView.tick(dt)
 			end
 		end
 		if c then
-			if c.post == "dead" and e.post ~= "dead" and VecLength(VecSub(target, c.pos)) > 4 then c.pos = VecCopy(target) end   -- (back from the dead, at home: no glide across the map)
+			local jump = VecLength(VecSub(target, c.pos))
+			if (c.post == "dead" and e.post ~= "dead" and jump > 4) or jump > 12 then c.pos = VecCopy(target) end   -- (back from the dead, or sent home: no glide across the map)
 			c.target = target
 			c.tfx, c.tfz = e.fx, e.fz
 			c.post, c.spd, c.talk, c.e = e.post, e.spd or 0, e.talk, e
