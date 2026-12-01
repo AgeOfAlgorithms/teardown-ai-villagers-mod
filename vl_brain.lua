@@ -1712,9 +1712,10 @@ end
 -- ---------------------------------------------------------------- back from the dead (the user, 2026-12-01: "dead npcs
 -- should be spawnable by the host (of course, the dead body should be removed when new life spawned). the new npc
 -- should be injected with a memory that they thought they had died but was miraculously saved by a doctor before
--- returning to the map") The same villager, whole again, at home: the body was their own character lying limp on each
--- machine, so it gets up and goes (vl_view snaps a long jump). Their memories stay; they and the others are told.
-function VlBrain.revive(V, at)
+-- returning to the map"; "they should remember that they had almost died, but a doctor miraculously saved them, hence
+-- they are alive") The same villager, whole again, in front of the host: the body was their own character lying limp on
+-- each machine, so it gets up and goes (vl_view snaps a long jump). Their memories stay; they and the others are told.
+function VlBrain.revive(V, at, face)
 	if V.alive then return false end
 	V.alive, V.hp, V.downed, V.asleep, V.lie, V.carried = true, 100, false, false, nil, nil
 	V.diedT, V.goneT, V.ragUntil, V.knock, V.blindUntil = nil, nil, nil, nil, nil
@@ -1723,49 +1724,53 @@ function VlBrain.revive(V, at)
 	V.conv = nil
 	V.posture, V.mode = "stand", "go"
 	VlNav.stop(V.w)
-	VlNav.warp(V.w, at or V.w.pos)
+	VlNav.warp(V.w, at or V.w.pos, face)
 	V.thinkDue = true
 	V.personaDirty = true
-	local home = VlPlaces.home and VlPlaces.home(V.p)
-	local where = home and home.name or "the village"
+	-- (a moment standing there, facing the host, before they go about their day)
+	if face then V.faceTo = VecNormalize(Vec(face[1], 0, face[3])) end
+	if not V.downed then VlLife.setOverride(V, {kind = "stay", untilT = GetTime() + 5}) end
 	pcall(VlBrain.keys, V, true)
-	VlBrain.happen(V, "You thought you had died - you remember the pain, falling, and then nothing. By some miracle a doctor " ..
-		"saved you, and you have just come back to " .. where .. ", patched up and on your feet. Everyone believed you were dead.", true,
-		{text = "I thought I had died, but a doctor saved me by some miracle, and I came back home", importance = 5, kind = "event"})
+	VlBrain.happen(V, "You almost died - you remember the pain, falling, and then nothing. A doctor miraculously saved you, " ..
+		"and that is why you are alive: patched up, on your feet and back. Everyone believed you were dead.", true,
+		{text = "I almost died, but a doctor miraculously saved me - that is why I am alive", importance = 5, kind = "event"})
 	for _, O in ipairs(VB.all) do
 		if O ~= V and O.alive then
 			if VlMemory and VlMemory.add then
-				pcall(VlMemory.add, O.id, {text = V.name .. " is alive after all: a doctor saved them, and they came back", who = {V.name},
+				pcall(VlMemory.add, O.id, {text = V.name .. " is alive after all: they almost died, but a doctor miraculously saved them", who = {V.name},
 					importance = 4, kind = "event"})
 			end
 			if not O.asleep and VecLength(VecSub(O.w.pos, V.w.pos)) < 25 then
-				VlBrain.happen(O, V.name .. ", who you believed dead, has just come back alive: a doctor saved them.", false)
+				VlBrain.happen(O, V.name .. ", who you believed dead, has just come back alive: they almost died, but a doctor miraculously saved them.", false)
 			end
 		end
 	end
 	return true
 end
 
--- The host sends a living villager home (the user, 2026-12-01: "if a soldier is alive, spawning a soldier should teleport
--- him/her to the spawning spot. Same goes for villagers"): same button as revive. They keep their health, memories and
--- feelings; what they were doing, a conversation, a seat or bed is dropped. A downed one lies at home, still downed.
--- One held by another mod's creature (V.carried) stays: that mod lets go, not us.
-function VlBrain.recall(V, at)
+-- The host spawns a living villager (the user, 2026-12-01: "if a soldier is alive, spawning a soldier should teleport
+-- him/her to the spawning spot. Same goes for villagers"; "I want spawn to teleport the villager in front of the host,
+-- not home"): moved to at, facing face. They keep their health, memories and feelings; what they were doing, a
+-- conversation, a seat or bed is dropped. A downed one lies there, still downed. One held by another mod's creature
+-- (V.carried) stays: that mod lets go, not us. by: the host's name, for what they are told.
+function VlBrain.recall(V, at, face, by)
 	if not V.alive or V.carried or not at then return false end
 	V.override, V.planKey, V.tending, V.tendAt, V.engaged = nil, nil, nil, nil, nil
 	if V.conv then pcall(VlBrain.leaveConv, V) end
 	V.conv = nil
 	VlNav.stop(V.w)
 	pcall(VlPlaces.release, V.id)
-	VlNav.warp(V.w, at)
+	VlNav.warp(V.w, at, face)
 	if V.downed then
 		V.lie = {pos = VecCopy(at), head = VecCopy(V.w.fwd), floor = VecCopy(at)}
 	else
 		V.asleep, V.lie, V.posture, V.mode = false, nil, "stand", "go"
 	end
+	-- (a moment standing there, facing the host, before they go about their day)
+	if face then V.faceTo = VecNormalize(Vec(face[1], 0, face[3])) end
+	if not V.downed then VlLife.setOverride(V, {kind = "stay", untilT = GetTime() + 5}) end
 	V.thinkDue = true
-	local home = VlPlaces.home and VlPlaces.home(V.p)
-	VlBrain.happen(V, "You are back at " .. (home and home.name or "your home") .. ".", false)
+	VlBrain.happen(V, "You are suddenly somewhere else: here, in front of " .. ((by and by ~= "") and by or "someone") .. ".", false)
 	return true
 end
 

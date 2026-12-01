@@ -570,32 +570,57 @@ function server.destroy()
 	end
 end
 
--- the host brings the dead back (the user, 2026-12-01; vl_brain.lua VlBrain.revive): at home, whole, told a doctor saved
--- them. (the user, 2026-12-01: "if a soldier is alive, spawning a soldier should teleport him/her to the spawning spot.
--- Same goes for villagers": a living one is sent home, VlBrain.recall.) id: that villager only ("each villager should be
--- spawnable"); nil: everyone.
+-- where the host's spawn puts a villager (the user, 2026-12-01: "I want spawn to teleport the villager in front of the
+-- host, not home"): 2.5 m in front of the host, closer before a wall, on the floor below, facing the host; the k-th of n
+-- in rows of four, 1.2 m apart (as the Squad lines its soldiers up).
+local function spawnSpot(p, k, n)
+	local e = GetPlayerEyeTransform(p)
+	local f = QuatRotateVec(e.rot, Vec(0, 0, -1))
+	f = Vec(f[1], 0, f[3])
+	f = VecLength(f) > 0.01 and VecNormalize(f) or Vec(0, 0, -1)
+	local side = Vec(-f[3], 0, f[1])
+	local from = VecAdd(GetPlayerTransform(p).pos, Vec(0, 1.0, 0))
+	k, n = k or 1, n or 1
+	local row, col = math.floor((k - 1) / 4), (k - 1) % 4
+	local inRow = math.min(4, n - row * 4)
+	local want = VecAdd(VecScale(f, 2.5 + row * 1.2), VecScale(side, (col - (inRow - 1) / 2) * 1.2))
+	local len = VecLength(want)
+	local dir = VecScale(want, 1 / len)
+	local hit, d = QueryRaycast(from, dir, len + 0.5, 0.25)
+	if hit then len = math.max(0.6, d - 0.5) end
+	local at = VecAdd(from, VecScale(dir, len))
+	local down, dd = QueryRaycast(at, Vec(0, -1, 0), 3)
+	at = down and VecAdd(at, Vec(0, -dd + 0.05, 0)) or VecAdd(at, Vec(0, -1.0, 0))
+	return at, VecScale(f, -1)
+end
+
+-- the host spawns a villager (the user, 2026-12-01): a dead one comes back (vl_brain.lua VlBrain.revive: whole, told a
+-- doctor saved them), a living one is moved (VlBrain.recall: health and memories kept), either way in front of the
+-- host. id: that villager only ("each villager should be spawnable"); nil: everyone, side by side.
 function server.vlRevive(p, id)
 	if not IsPlayerValid(p) or not IsPlayerHost(p) or not VL.started then return end
+	local list = {}
 	for _, V in ipairs(VL.all) do
-		if id == nil or V.id == id then
-			local home = VlPlaces.home(V.p)
-			local at = home and (home.inside or home.pos)
-			at = at and VecAdd(at, Vec((V.k % 3 - 1) * 0.6, 0.05, (math.floor(V.k / 3) % 3 - 1) * 0.6)) or startPos(V)
-			if V.alive then pcall(VlBrain.recall, V, at) else pcall(VlBrain.revive, V, at) end
-		end
+		if (id == nil or V.id == id) and not (V.alive and V.carried) then list[#list + 1] = V end
+	end
+	local by = GetPlayerName(p)
+	for i, V in ipairs(list) do
+		local at, face = spawnSpot(p, i, #list)
+		if V.alive then pcall(VlBrain.recall, V, at, face, by) else pcall(VlBrain.revive, V, at, face) end
 	end
 end
 
 -- ---------------------------------------------------------------- client
--- the host's respawn panel: the pause menu's one button (one per script) opens a list of the villagers, each with its own
--- button - "Bring back" for a dead one, "Send home" for a living one - and one for everybody. The host's machine only.
+-- the host's spawn panel: the pause menu's one button (one per script) opens a list of the villagers, each with its own
+-- button, "Bring back" (dead) or "Bring here" (alive), both to just in front of the host (as the Squad's), and one for
+-- everybody. The host's machine only.
 local panelOpen = false
 local function reviveButton()
 	local s = shared.vl
 	if not s or not s.d or #s.d == 0 or not IsPlayerHost(GetLocalPlayer()) then panelOpen = false; return end
 	local n = 0
 	for _, e in ipairs(s.d) do if e.post == "dead" then n = n + 1 end end
-	if PauseMenuButton(n > 0 and ("AI Villagers: respawn (" .. n .. " dead)") or "AI Villagers: respawn") then
+	if PauseMenuButton(n > 0 and ("AI Villagers: spawn (" .. n .. " dead)") or "AI Villagers: spawn") then
 		panelOpen = true
 		pcall(SetPaused, false)
 	end
@@ -618,7 +643,7 @@ local function revivePanel()
 	UiTranslate(0, -h / 2 + 34)
 	UiColor(1, 1, 1, 1)
 	UiFont("bold.ttf", 30)
-	UiText("AI Villagers: respawn")
+	UiText("AI Villagers: spawn")
 	UiTranslate(0, 44)
 	for _, e in ipairs(s.d) do
 		local dead = e.post == "dead"
@@ -639,7 +664,7 @@ local function revivePanel()
 		UiFont("bold.ttf", 20)
 		UiColor(1, 1, 1, 1)
 		UiButtonImageBox("ui/common/box-outline-6.png", 6, 6, 1, 1, 1, 0.8)
-		if UiTextButton(dead and "Bring back" or "Send home", 170, 36) then ServerCall("server.vlRevive", me, e.id) end
+		if UiTextButton(dead and "Bring back" or "Bring here", 170, 36) then ServerCall("server.vlRevive", me, e.id) end
 		UiPop()
 		UiTranslate(0, rowH)
 	end
